@@ -30,3 +30,7 @@ Thumbs.db
 *.backup-*
 *.pre-balance
 *.pre-inspector
+
+# Development snapshots and temporary source backups
+*.pre-*
+*.stage1-backup

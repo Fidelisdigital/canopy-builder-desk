@@ -1,13 +1,21 @@
 import { useCallback, useEffect, useState } from "react";
-import type { ReactNode } from "react";
 import {
   Activity, Blocks, CheckCircle2, CircleAlert, Clock3,
   Code2, Database, FileSearch,
   LayoutDashboard, Network, RefreshCw, Search, Server,
   ShieldCheck, XCircle, Puzzle, ArrowLeftRight
 } from "lucide-react";
-import type { LucideIcon } from "lucide-react";
 import { request } from "./api/canopyApi";
+import { InfoRow } from "./components/shared/InfoRow";
+import { NetworkStats } from "./components/network/NetworkStats";
+import { LatestBlocksTable } from "./components/network/LatestBlocksTable";
+import { AppsPage } from "./components/apps/AppsPage";
+import { PluginDiagnosticsPage } from "./components/diagnostics/PluginDiagnosticsPage";
+import { ApiPlaygroundPage } from "./components/playground/ApiPlaygroundPage";
+import { StateInspectorPage } from "./components/inspector/StateInspectorPage";
+import { StaticWorkspacePages } from "./components/workspace/StaticWorkspacePages";
+import type { CanopyApp } from "./types/apps";
+import { fetchWalletAccountsAndFee, fetchWalletBalance } from "./api/walletApi";
 import type {
   ApiResponse,
   CanopyBlock,
@@ -19,12 +27,6 @@ import type {
   WalletBalance,
 } from "./types/canopy";
 
-interface StatCardProps {
-  icon: LucideIcon;
-  label: string;
-  value: ReactNode;
-  detail: string;
-}
 
 function formatByteField(value: unknown): string {
   if (
@@ -54,7 +56,7 @@ function formatDisplayValue(value: unknown): string {
 }
 
 
-const canopyApps = [
+const canopyApps: CanopyApp[] = [
   {
     id: "heirguard",
     name: "HeirGuard",
@@ -77,7 +79,7 @@ const canopyApps = [
     verification: "Not independently verified",
     purpose: "Community knowledge sharing and reputation.",
   },
-] as const;
+];
 
 function App() {
   const [page, setPage] = useState("Network");
@@ -215,72 +217,17 @@ function App() {
     setWalletError("");
 
     try {
-      const [accountsResponse, feeResponse] = await Promise.all([
-        request("/wallet/accounts"),
-        request("/wallet/fee-params", { method: "POST", body: "{}" }),
-      ]);
+      const { accounts, sendFee } = await fetchWalletAccountsAndFee();
+      setWalletAccounts(accounts);
 
-      const rawAccounts = accountsResponse.data;
-      let records: WalletAccount[] = [];
-
-      if (Array.isArray(rawAccounts)) {
-        records = rawAccounts;
-      } else if (Array.isArray(rawAccounts?.nicknames)) {
-        records = rawAccounts.nicknames;
-      } else if (Array.isArray(rawAccounts?.accounts)) {
-        records = rawAccounts.accounts;
-      } else if (Array.isArray(rawAccounts?.results)) {
-        records = rawAccounts.results;
-      } else if (rawAccounts && typeof rawAccounts === "object") {
-        records = Object.entries(rawAccounts).map(([address, account]) => {
-          const accountRecord: CanopyRecord =
-            account !== null &&
-            typeof account === "object" &&
-            !Array.isArray(account)
-              ? account as CanopyRecord
-              : {};
-
-          const nickname =
-            accountRecord.nickname ?? accountRecord.Nickname;
-
-          return {
-            ...accountRecord,
-            address:
-              typeof accountRecord.address === "string"
-                ? accountRecord.address
-                : address,
-            nickname:
-              typeof nickname === "string" ? nickname : "",
-          };
-        });
-      }
-
-      const normalized = records
-        .map((item: WalletAccount) =>
-          typeof item === "string" ? { nickname: item } : item
-        )
-        .filter((item: WalletAccount) =>
-          String(item?.nickname ?? item?.Nickname ?? "").trim()
-        );
-
-      setWalletAccounts(normalized);
-
-      if (!walletNickname && normalized.length) {
+      if (!walletNickname && accounts.length) {
         setWalletNickname(
-          String(normalized[0].nickname ?? normalized[0].Nickname ?? "")
+          String(accounts[0].nickname ?? accounts[0].Nickname ?? "")
         );
       }
 
-      const feeData = feeResponse.data;
-      const sendFee =
-        feeData?.sendFee ??
-        feeData?.SendFee ??
-        feeData?.params?.sendFee ??
-        feeData?.params?.SendFee ??
-        feeData?.feeParams?.sendFee;
-
-      if (sendFee !== undefined && sendFee !== null) {
-        setWalletFee(String(sendFee));
+      if (sendFee !== null) {
+        setWalletFee(sendFee);
       }
     } catch (error) {
       setWalletError(
@@ -306,14 +253,7 @@ function App() {
     setWalletBalanceLoading(true);
 
     try {
-      const response = await request("/wallet/balance", {
-        method: "POST",
-        body: JSON.stringify({ address }),
-      });
-
-      setWalletBalance(
-        response.data ? response.data as WalletBalance : null
-      );
+      setWalletBalance(await fetchWalletBalance(address));
     } catch (error) {
       setWalletBalanceError(
         error instanceof Error ? error.message : "Unable to retrieve account balance."
@@ -823,69 +763,24 @@ function App() {
                 </div>
               )}
 
-              <section className="grid gap-4 sm:grid-cols-2 xl:grid-cols-4">
-                <StatCard icon={Server} label="Node status" value={nodeOnline ? "Connected" : "Offline"} detail="Public RPC connection" />
-                <StatCard icon={Database} label="Node version" value={nodeVersion} detail="Version reported by Canopy RPC" />
-                <StatCard icon={Blocks} label="Reported height" value={height === null ? "Unavailable" : height.toLocaleString()} detail="Height endpoint response" />
-                <StatCard icon={Activity} label="Latest block query" value={latestBlockHeight === null ? "Unavailable" : latestBlockHeight.toLocaleString()} detail={`${blocks.length} block records returned`} />
-                <StatCard icon={Clock3} label="Height comparison" value={heightComparison} detail="Reported height versus latest returned block" />
-                <StatCard icon={Activity} label="Average transactions" value={averageBlockTransactions === null ? "Unavailable" : averageBlockTransactions.toFixed(1)} detail="Average header total across returned blocks" />
-                <StatCard icon={RefreshCw} label="Height RPC latency" value={rpcLatency === null ? "Measuring..." : `${rpcLatency} ms`} detail="Measured response time for height request" />
-                <StatCard icon={Clock3} label="Refresh interval" value="15 seconds" detail="Automatic network refresh" />
-              </section>
+              <NetworkStats
+                stats={[
+                  { icon: Server, label: "Node status", value: nodeOnline ? "Connected" : "Offline", detail: "Public RPC connection" },
+                  { icon: Database, label: "Node version", value: nodeVersion, detail: "Version reported by Canopy RPC" },
+                  { icon: Blocks, label: "Reported height", value: height === null ? "Unavailable" : height.toLocaleString(), detail: "Height endpoint response" },
+                  { icon: Activity, label: "Latest block query", value: latestBlockHeight === null ? "Unavailable" : latestBlockHeight.toLocaleString(), detail: `${blocks.length} block records returned` },
+                  { icon: Clock3, label: "Height comparison", value: heightComparison, detail: "Reported height versus latest returned block" },
+                  { icon: Activity, label: "Average transactions", value: averageBlockTransactions === null ? "Unavailable" : averageBlockTransactions.toFixed(1), detail: "Average header total across returned blocks" },
+                  { icon: RefreshCw, label: "Height RPC latency", value: rpcLatency === null ? "Measuring..." : `${rpcLatency} ms`, detail: "Measured response time for height request" },
+                  { icon: Clock3, label: "Refresh interval", value: "15 seconds", detail: "Automatic network refresh" },
+                ]}
+              />
 
-              <section className="rounded-xl border border-white/10 bg-[#0d1626]">
-                <div className="flex items-center justify-between border-b border-white/10 px-5 py-4">
-                  <div>
-                    <h3 className="font-semibold text-white">Latest blocks</h3>
-                    <p className="mt-1 text-xs text-slate-500">Most recent blocks returned by the node.</p>
-                  </div>
-                  <span className="text-xs text-slate-500">Latest 10 requested</span>
-                </div>
-
-                {loading && blocks.length === 0 ? (
-                  <p className="p-6 text-sm text-slate-500">Loading blocks...</p>
-                ) : blocks.length === 0 ? (
-                  <p className="p-6 text-sm text-slate-500">
-                    No block records available. Connect to a running Canopy node to populate this table.
-                  </p>
-                ) : (
-                  <div className="overflow-x-auto">
-                    <table className="w-full text-left text-sm">
-                      <thead className="text-xs uppercase text-slate-500">
-                        <tr className="border-b border-white/5">
-                          <th className="px-5 py-3">Height</th>
-                          <th className="px-5 py-3">Transactions</th>
-                          <th className="px-5 py-3">Block hash</th>
-                        </tr>
-                      </thead>
-                      <tbody>
-                        {blocks.map((block, index) => {
-                          const header = block.blockHeader || block.header || {};
-                          const blockHeight = header.height ?? block.height ?? "N/A";
-                          const hash = header.hash ?? block.hash ?? "Not provided";
-                          const txs = block.transactions;
-                          return (
-                            <tr key={`${blockHeight}-${index}`} className="border-b border-white/5 last:border-0 hover:bg-white/[0.02]">
-                              <td className="px-5 py-4">
-                                <button
-                                  type="button"
-                                  onClick={() => void inspectBlock(Number(blockHeight))}
-                                  className="font-medium text-blue-400 hover:text-blue-300 hover:underline"
-                                >
-                                  {String(blockHeight)}
-                                </button>
-                              </td>
-                              <td className="px-5 py-4 text-slate-400">{header.totalTxs ?? (Array.isArray(txs) ? txs.length : "Not provided")}</td>
-                              <td className="max-w-xs truncate px-5 py-4 font-mono text-xs text-slate-500">{String(hash)}</td>
-                            </tr>
-                          );
-                        })}
-                      </tbody>
-                    </table>
-                  </div>
-                )}
-              </section>
+              <LatestBlocksTable
+                blocks={blocks}
+                loading={loading}
+                onInspectBlock={inspectBlock}
+              />
 
               {(selectedBlockLoading || selectedBlockError || selectedBlock) && (
                 <section className="space-y-4 rounded-xl border border-blue-500/20 bg-[#0d1626] p-5">
@@ -1583,557 +1478,71 @@ function App() {
 
 
           {page === "Apps" && (
-            <section className="space-y-6">
-              <div className="flex flex-wrap items-end justify-between gap-4">
-                <div>
-                  <h3 className="text-2xl font-bold text-white">Canopy Apps</h3>
-                  <p className="mt-1 text-sm text-slate-500">
-                    Discover and inspect applications built on the Canopy network.
-                  </p>
-                </div>
-                <span className="rounded-lg border border-white/10 bg-[#0d1626] px-3 py-2 text-xs text-slate-400">
-                  {canopyApps.length} registered projects
-                </span>
-              </div>
-
-              <div className="grid gap-4 sm:grid-cols-3">
-                <StatCard
-                  icon={Blocks}
-                  label="Registered apps"
-                  value={String(canopyApps.length)}
-                  detail="Projects in this directory"
-                />
-                <StatCard
-                  icon={CheckCircle2}
-                  label="Built projects"
-                  value={String(canopyApps.filter(app => app.status === "Built").length)}
-                  detail="Developer-reported builds"
-                />
-                <StatCard
-                  icon={ShieldCheck}
-                  label="Independently verified"
-                  value="0"
-                  detail="Deployment verification pending"
-                />
-              </div>
-
-              <div className="flex flex-col gap-3 md:flex-row">
-                <div className="relative flex-1">
-                  <Search size={17} className="absolute left-3 top-3.5 text-slate-500" />
-                  <input
-                    value={appSearch}
-                    onChange={(event) => setAppSearch(event.target.value)}
-                    placeholder="Search applications, technologies or categories..."
-                    className="w-full rounded-lg border border-white/10 bg-[#0d1626] py-3 pl-10 pr-3 text-sm text-white outline-none focus:border-blue-500"
-                  />
-                </div>
-                <select
-                  value={appFilter}
-                  onChange={(event) => setAppFilter(event.target.value)}
-                  className="rounded-lg border border-white/10 bg-[#0d1626] px-4 py-3 text-sm text-white outline-none focus:border-blue-500"
-                >
-                  <option value="All">All applications</option>
-                  <option value="Built">Built projects</option>
-                </select>
-              </div>
-
-              <div className="grid gap-4 xl:grid-cols-2">
-                {filteredApps.map((app) => (
-                  <article
-                    key={app.id}
-                    className={`rounded-xl border bg-[#0d1626] p-5 transition ${
-                      selectedAppId === app.id
-                        ? "border-blue-500/50"
-                        : "border-white/10"
-                    }`}
-                  >
-                    <div className="flex items-start justify-between gap-3">
-                      <div className="flex items-center gap-3">
-                        <div className="rounded-xl bg-blue-500/10 p-3 text-blue-400">
-                          <Blocks size={22} />
-                        </div>
-                        <div>
-                          <h4 className="font-semibold text-white">{app.name}</h4>
-                          <p className="mt-1 text-xs text-slate-500">{app.category}</p>
-                        </div>
-                      </div>
-                      <span className="rounded-full border border-blue-500/20 bg-blue-500/10 px-2.5 py-1 text-xs text-blue-300">
-                        {app.status}
-                      </span>
-                    </div>
-
-                    <p className="mt-5 text-sm leading-6 text-slate-400">
-                      {app.description}
-                    </p>
-
-                    <div className="mt-4 flex flex-wrap gap-2">
-                      {app.technology.map((tech) => (
-                        <span
-                          key={tech}
-                          className="rounded-md border border-white/10 bg-white/[0.03] px-2.5 py-1 text-xs text-slate-400"
-                        >
-                          {tech}
-                        </span>
-                      ))}
-                    </div>
-
-                    <div className="mt-5 flex items-center justify-between border-t border-white/5 pt-4">
-                      <span className="text-xs text-amber-300">
-                        Deployment unverified
-                      </span>
-                      <button
-                        type="button"
-                        onClick={() => setSelectedAppId(
-                          selectedAppId === app.id ? null : app.id
-                        )}
-                        className="rounded-lg bg-blue-600/10 px-3 py-2 text-xs font-medium text-blue-400 hover:bg-blue-600/20"
-                      >
-                        {selectedAppId === app.id ? "Close inspector" : "Inspect application"}
-                      </button>
-                    </div>
-                  </article>
-                ))}
-
-                {filteredApps.length === 0 && (
-                  <div className="rounded-xl border border-white/10 bg-[#0d1626] p-8 text-center md:col-span-2">
-                    <Search className="mx-auto mb-3 text-slate-500" size={24} />
-                    <p className="text-sm text-slate-400">No applications match this search.</p>
-                  </div>
-                )}
-              </div>
-
-              {selectedApp && (
-                <section className="space-y-4 rounded-xl border border-blue-500/20 bg-[#0d1626] p-5 md:p-7">
-                  <div className="flex flex-wrap items-center justify-between gap-3">
-                    <div>
-                      <p className="text-xs font-semibold uppercase tracking-wider text-blue-400">
-                        Application Inspector
-                      </p>
-                      <h4 className="mt-2 text-xl font-bold text-white">
-                        {selectedApp.name}
-                      </h4>
-                    </div>
-                    <button
-                      type="button"
-                      onClick={() => setSelectedAppId(null)}
-                      className="rounded-lg border border-white/10 px-3 py-2 text-xs text-slate-400 hover:bg-white/5"
-                    >
-                      Close
-                    </button>
-                  </div>
-
-                  <InfoRow label="Application ID" value={selectedApp.id} />
-                  <InfoRow label="Category" value={selectedApp.category} />
-                  <InfoRow label="Development status" value={selectedApp.status} />
-                  <InfoRow label="Deployment information" value={selectedApp.deployment} />
-                  <InfoRow label="Verification" value={selectedApp.verification} />
-                  <InfoRow label="Purpose" value={selectedApp.purpose} />
-                  <InfoRow label="Technology" value={selectedApp.technology.join(", ")} />
-
-                  <div className="rounded-lg border border-amber-500/20 bg-amber-500/5 p-4">
-                    <p className="text-sm font-medium text-amber-300">
-                      Verification required
-                    </p>
-                    <p className="mt-2 text-xs leading-6 text-slate-400">
-                      This directory entry is based on developer-provided project
-                      information. A live deployment, network activity and
-                      application ownership have not yet been independently
-                      verified by Builder Desk.
-                    </p>
-                  </div>
-                </section>
-              )}
-
-              <div className="rounded-xl border border-white/10 bg-white/[0.02] p-5">
-                <h4 className="text-sm font-semibold text-slate-300">
-                  Directory development
-                </h4>
-                <p className="mt-2 text-xs leading-6 text-slate-500">
-                  The next integration layer will connect application records
-                  to verifiable Canopy network activity, developer information,
-                  application links and deployment evidence.
-                </p>
-              </div>
-            </section>
+            <AppsPage
+              canopyApps={canopyApps}
+              filteredApps={filteredApps}
+              selectedApp={selectedApp}
+              appSearch={appSearch}
+              setAppSearch={setAppSearch}
+              appFilter={appFilter}
+              setAppFilter={setAppFilter}
+              selectedAppId={selectedAppId}
+              setSelectedAppId={setSelectedAppId}
+            />
           )}
 
           {page === "Plugin Diagnostics" && (
-            <section className="space-y-6">
-              <div className="flex flex-wrap items-center justify-between gap-4">
-                <div>
-                  <h3 className="text-2xl font-bold text-white">Plugin Diagnostics</h3>
-                  <p className="mt-2 text-sm text-slate-500">
-                    Check connectivity to a Canopy plugin's independent RPC service.
-                  </p>
-                </div>
-                <button
-                  onClick={() => void runPluginDiagnostics()}
-                  disabled={pluginDiagnosticsLoading}
-                  className="flex items-center gap-2 rounded-lg bg-blue-600 px-4 py-2.5 text-sm font-medium text-white hover:bg-blue-500 disabled:opacity-50"
-                >
-                  <RefreshCw size={16} className={pluginDiagnosticsLoading ? "animate-spin" : ""} />
-                  {pluginDiagnosticsLoading ? "Checking..." : "Run diagnostics"}
-                </button>
-              </div>
-
-              <div className="rounded-xl border border-white/10 bg-[#0d1626] p-5">
-                <div className="flex items-center gap-3">
-                  <div className="rounded-lg bg-blue-500/10 p-3 text-blue-400">
-                    <Puzzle size={22} />
-                  </div>
-                  <div>
-                    <h4 className="font-semibold text-white">Plugin RPC service</h4>
-                    <p className="text-xs text-slate-500">
-                      Default endpoint: http://127.0.0.1:50010
-                    </p>
-                  </div>
-                </div>
-
-                {pluginDiagnosticsError && (
-                  <div className="mt-5 rounded-lg border border-red-500/20 bg-red-500/5 p-4 text-sm text-red-300">
-                    {pluginDiagnosticsError}
-                  </div>
-                )}
-
-                {!pluginDiagnostics && !pluginDiagnosticsError && (
-                  <p className="mt-5 text-sm text-slate-500">
-                    Run diagnostics to test the plugin RPC connection.
-                  </p>
-                )}
-
-                {pluginDiagnostics && (
-                  <div className="mt-5 space-y-5">
-                    <div className="flex flex-wrap items-center gap-3">
-                      <span className={`rounded-full px-3 py-1 text-xs font-semibold ${
-                        pluginDiagnostics.reachable
-                          ? "bg-emerald-500/10 text-emerald-400"
-                          : "bg-red-500/10 text-red-400"
-                      }`}>
-                        {pluginDiagnostics.reachable ? "RPC reachable" : "RPC unreachable"}
-                      </span>
-                      <span className="text-xs text-slate-500">
-                        {pluginDiagnostics.configuredUrl}
-                      </span>
-                    </div>
-
-                    <div className="grid gap-3 sm:grid-cols-2">
-                      {(pluginDiagnostics.checks ?? []).map((check: CanopyRecord) => (
-                        <div key={check.path} className="rounded-lg border border-white/10 bg-white/[0.02] p-4">
-                          <div className="flex items-center justify-between gap-2">
-                            <span className="font-mono text-sm text-white">{check.path}</span>
-                            {check.reachable
-                              ? <CheckCircle2 size={17} className="text-emerald-400" />
-                              : <XCircle size={17} className="text-red-400" />
-                            }
-                          </div>
-                          <p className="mt-3 text-xs text-slate-400">{check.status}</p>
-                          <p className="mt-1 text-xs text-slate-500">
-                            HTTP: {check.httpStatus ?? "No response"} · {check.responseTimeMs} ms
-                          </p>
-                        </div>
-                      ))}
-                    </div>
-
-                    <div className="rounded-lg border border-white/10 p-4">
-                      <h4 className="mb-3 text-sm font-semibold text-white">Runtime evidence</h4>
-                      <div className="grid gap-3 sm:grid-cols-2">
-                        {(pluginDiagnostics.evidence || []).map((item: WalletAccount) => (
-                          <div key={item.name} className="rounded-lg border border-white/10 bg-white/[0.02] p-3">
-                            <div className="flex items-center justify-between gap-2">
-                              <span className="text-sm text-slate-300">{item.name}</span>
-                              {item.verified
-                                ? <CheckCircle2 size={16} className="text-emerald-400" />
-                                : <CircleAlert size={16} className="text-amber-400" />
-                              }
-                            </div>
-                            <p className="mt-2 text-xs leading-5 text-slate-500">{item.status}</p>
-                          </div>
-                        ))}
-                      </div>
-                      <div className="mt-4 border-t border-white/10 pt-3">
-                        <InfoRow label="Plugin processes detected" value={pluginDiagnostics.processCount ?? 0} />
-                        <InfoRow label="Plugin log readable" value={pluginDiagnostics.logReadable ? "Yes" : "No"} />
-                        <InfoRow
-                          label="Last checked"
-                          value={
-                            pluginDiagnostics.checkedAt
-                              ? new Date(pluginDiagnostics.checkedAt).toLocaleString()
-                              : "Not available"
-                          }
-                        />
-                      </div>
-                    </div>
-
-                    <p className="text-xs leading-5 text-slate-500">
-                      These checks read the local process table and plugin log. They do not submit
-                      transactions or execute DeliverTx. An unobserved callback means there is no
-                      evidence of it in the available log, not necessarily that it is broken.
-                    </p>
-                  </div>
-                )}
-              </div>
-            </section>
+            <PluginDiagnosticsPage
+              diagnostics={pluginDiagnostics}
+              loading={pluginDiagnosticsLoading}
+              error={pluginDiagnosticsError}
+              onRunDiagnostics={() => void runPluginDiagnostics()}
+            />
           )}
 
           {page === "API Playground" && (
-            <section className="space-y-5">
-              <div>
-                <h3 className="text-2xl font-bold text-white">API Playground</h3>
-                <p className="mt-1 text-sm text-slate-500">
-                  Send configurable read-only requests to your connected Canopy node.
-                </p>
-              </div>
-
-              <div className="max-w-5xl space-y-4 rounded-xl border border-white/10 bg-[#0d1626] p-5 md:p-7">
-                <div className="grid gap-3 sm:grid-cols-[130px_1fr]">
-                  <div>
-                    <label className="mb-2 block text-sm text-slate-300">Method</label>
-                    <select
-                      value={playgroundMethod}
-                      onChange={(event) => setPlaygroundMethod(event.target.value as "GET" | "POST")}
-                      className="w-full rounded-lg border border-white/10 bg-[#080d18] px-3 py-3 text-sm text-white"
-                    >
-                      <option value="GET">GET</option>
-                      <option value="POST">POST</option>
-                    </select>
-                  </div>
-
-                  <div>
-                    <label className="mb-2 block text-sm text-slate-300">Canopy RPC endpoint</label>
-                    <input
-                      value={playgroundPath}
-                      onChange={(event) => setPlaygroundPath(event.target.value)}
-                      placeholder="/v1/query/height"
-                      className="w-full rounded-lg border border-white/10 bg-[#080d18] px-3 py-3 font-mono text-sm text-white outline-none focus:border-blue-500"
-                    />
-                  </div>
-                </div>
-
-                <div>
-                  <label className="mb-2 block text-sm text-slate-300">JSON request body</label>
-                  <textarea
-                    value={playgroundBody}
-                    onChange={(event) => setPlaygroundBody(event.target.value)}
-                    rows={7}
-                    spellCheck={false}
-                    className="w-full rounded-lg border border-white/10 bg-[#080d18] p-4 font-mono text-xs leading-6 text-blue-200 outline-none focus:border-blue-500"
-                  />
-                </div>
-
-                <div className="flex flex-wrap items-center gap-3">
-                  <button
-                    type="button"
-                    onClick={() => void runPlaygroundQuery()}
-                    disabled={playgroundLoading}
-                    className="rounded-lg bg-blue-600 px-5 py-3 text-sm font-semibold text-white hover:bg-blue-500 disabled:opacity-50"
-                  >
-                    {playgroundLoading ? "Sending request..." : "Send request"}
-                  </button>
-                  <button
-                    type="button"
-                    onClick={() => {
-                      setPlaygroundPath("/v1/query/height");
-                      setPlaygroundMethod("POST");
-                      setPlaygroundBody("{}");
-                      setPlaygroundResult(null);
-                      setPlaygroundError("");
-                    }}
-                    className="rounded-lg border border-white/10 px-4 py-3 text-sm text-slate-300 hover:bg-white/5"
-                  >
-                    Reset
-                  </button>
-                </div>
-
-                <p className="text-xs leading-5 text-slate-500">
-                  Only approved public read-only RPC endpoints are available.
-                  Wallet signing, transaction submission and admin RPC operations are blocked.
-                </p>
-              </div>
-
-              {playgroundError && (
-                <div className="max-w-5xl rounded-xl border border-red-500/20 bg-red-500/5 p-4 text-sm text-red-300">
-                  <p className="font-semibold">Request failed</p>
-                  <p className="mt-1">{playgroundError}</p>
-                </div>
-              )}
-
-              {playgroundResult !== null && (
-                <div className="max-w-5xl overflow-hidden rounded-xl border border-white/10 bg-[#0d1626]">
-                  <div className="flex flex-wrap items-center justify-between gap-3 border-b border-white/10 px-5 py-4">
-                    <div>
-                      <h4 className="text-sm font-semibold text-white">Response</h4>
-                      <p className="mt-1 text-xs text-slate-400">
-                        HTTP {playgroundResult.status ?? "Unknown"} · {playgroundResult.elapsedMs ?? "Unknown"} ms
-                      </p>
-                    </div>
-                    <button
-                      type="button"
-                      onClick={() => void navigator.clipboard.writeText(JSON.stringify(playgroundResult, null, 2))}
-                      className="rounded-lg border border-white/10 px-3 py-2 text-xs text-slate-300 hover:bg-white/5"
-                    >
-                      Copy JSON
-                    </button>
-                  </div>
-                  <pre className="max-h-[600px] overflow-auto p-5 text-xs leading-6 text-blue-200">
-                    {JSON.stringify(playgroundResult, null, 2)}
-                  </pre>
-                </div>
-              )}
-            </section>
+            <ApiPlaygroundPage
+              playgroundMethod={playgroundMethod}
+              setPlaygroundMethod={setPlaygroundMethod}
+              playgroundPath={playgroundPath}
+              setPlaygroundPath={setPlaygroundPath}
+              playgroundBody={playgroundBody}
+              setPlaygroundBody={setPlaygroundBody}
+              playgroundLoading={playgroundLoading}
+              playgroundError={playgroundError}
+              playgroundResult={playgroundResult}
+              onRun={() => void runPlaygroundQuery()}
+              onReset={() => {
+                setPlaygroundPath("/v1/query/height");
+                setPlaygroundMethod("POST");
+                setPlaygroundBody("{}");
+                setPlaygroundResult(null);
+                setPlaygroundError("");
+              }}
+            />
           )}
 
           {page === "State Inspector" && (
-            <section className="space-y-5">
-              <h3 className="text-2xl font-bold text-white">State Inspector</h3>
-              <p className="text-sm text-slate-400">Read-only inspection of Canopy network and account state.</p>
-
-              <div className="grid gap-4 sm:grid-cols-3">
-                <StatCard icon={Activity} label="Block height" value={height ?? "Unavailable"} detail="Latest observed height" />
-                <StatCard icon={Server} label="Node version" value={nodeVersion} detail="Connected node" />
-                <StatCard icon={Network} label="Connection" value={nodeOnline ? "Online" : "Offline"} detail="RPC health" />
-              </div>
-
-              <div className="rounded-xl border border-white/10 bg-[#0d1626] p-5">
-                <h4 className="font-semibold text-white">Account state lookup</h4>
-                <p className="mt-2 text-sm text-slate-400">Query the connected Canopy node using a public account address. This operation is read-only.</p>
-
-                <form className="mt-4 space-y-3" onSubmit={(event) => {
-                  event.preventDefault();
-                  void inspectAccount();
-                }}>
-                  <label className="block text-sm text-slate-300">Canopy account address</label>
-                  <input
-                    value={inspectorAddress}
-                    onChange={(event) => setInspectorAddress(event.target.value)}
-                    placeholder="40-character hexadecimal address"
-                    maxLength={40}
-                    className="w-full rounded-lg border border-white/10 bg-[#080f1c] px-4 py-3 font-mono text-sm text-white outline-none focus:border-blue-500"
-                  />
-                  <button
-                    type="submit"
-                    disabled={inspectorLoading}
-                    className="rounded-lg bg-blue-600 px-5 py-2.5 text-sm font-medium text-white disabled:opacity-50"
-                  >
-                    {inspectorLoading ? "Inspecting..." : "Inspect account"}
-                  </button>
-                </form>
-
-                {inspectorError && (
-                  <p className="mt-4 text-sm text-red-400">{inspectorError}</p>
-                )}
-
-                {inspectorAccount && (
-                  <div className="mt-5 space-y-4">
-                    <div className="grid gap-3 sm:grid-cols-3">
-                      <StatCard
-                        icon={Database}
-                        label="Account balance"
-                        value={formatDisplayValue(inspectorAccount.amount ?? inspectorAccount.Amount)}
-                        detail="Amount reported by node"
-                      />
-                      <StatCard
-                        icon={Activity}
-                        label="Total balance"
-                        value={formatDisplayValue(inspectorAccount.totalAmount ?? inspectorAccount.TotalAmount)}
-                        detail="Total amount reported"
-                      />
-                      <StatCard
-                        icon={Clock3}
-                        label="Account nonce"
-                        value={formatDisplayValue(inspectorAccount.nonce ?? inspectorAccount.Nonce)}
-                        detail="Account sequence"
-                      />
-                    </div>
-
-                    <div>
-                      <h5 className="mb-2 text-sm font-semibold text-white">Raw account response</h5>
-                      <pre className="overflow-x-auto rounded-lg border border-white/10 bg-[#080f1c] p-4 text-xs leading-6 text-blue-200">{JSON.stringify(inspectorAccount, null, 2)}</pre>
-                    </div>
-                  </div>
-                )}
-              </div>
-
-              <button onClick={() => setPage("API Playground")} className="rounded-lg border border-white/10 px-4 py-2 text-sm text-slate-300">
-                Open API Playground
-              </button>
-            </section>
+            <StateInspectorPage
+              height={height}
+              nodeVersion={nodeVersion}
+              nodeOnline={nodeOnline}
+              inspectorAddress={inspectorAddress}
+              setInspectorAddress={setInspectorAddress}
+              inspectAccount={inspectAccount}
+              inspectorLoading={inspectorLoading}
+              inspectorError={inspectorError}
+              inspectorAccount={inspectorAccount}
+              formatDisplayValue={formatDisplayValue}
+              onOpenApiPlayground={() => setPage("API Playground")}
+            />
           )}
 
-          {page === "Application Studio" && (
-            <section className="space-y-5">
-              <h3 className="text-2xl font-bold text-white">Application Studio</h3>
-              <p className="text-sm text-slate-400">Your Canopy application development workspace.</p>
-              {canopyApps.map(app => (
-                <div key={app.id} className="rounded-xl border border-white/10 bg-[#0d1626] p-5">
-                  <div className="flex items-center justify-between gap-3">
-                    <h4 className="font-semibold text-white">{app.name}</h4>
-                    <span className="text-xs text-blue-300">{app.status}</span>
-                  </div>
-                  <p className="mt-2 text-sm text-slate-400">{app.description}</p>
-                  <p className="mt-3 text-xs text-slate-500">Technology: {app.technology.join(" · ")}</p>
-                </div>
-              ))}
-              <div className="rounded-xl border border-dashed border-white/15 p-5">
-                <h4 className="font-semibold text-white">Project scaffolding</h4>
-                <p className="mt-2 text-sm text-slate-400">Automated project generation and deployment are not connected yet.</p>
-              </div>
-            </section>
-          )}
-
-          {page === "Plugin Workbench" && (
-            <section className="space-y-5">
-              <h3 className="text-2xl font-bold text-white">Plugin Workbench</h3>
-              <p className="text-sm text-slate-400">Develop and manage Canopy plugin integrations.</p>
-              <div className="grid gap-4 sm:grid-cols-2">
-                <div className="rounded-xl border border-white/10 bg-[#0d1626] p-5">
-                  <Puzzle className="mb-3 text-blue-400" />
-                  <h4 className="font-semibold text-white">Go plugins</h4>
-                  <p className="mt-2 text-sm text-slate-400">Custom transaction types and native plugin integration.</p>
-                </div>
-                <div className="rounded-xl border border-white/10 bg-[#0d1626] p-5">
-                  <Code2 className="mb-3 text-blue-400" />
-                  <h4 className="font-semibold text-white">TypeScript plugins</h4>
-                  <p className="mt-2 text-sm text-slate-400">Application integrations and plugin services.</p>
-                </div>
-              </div>
-              <button onClick={() => setPage("Plugin Diagnostics")} className="rounded-lg bg-blue-600 px-4 py-2 text-sm text-white">Open Plugin Diagnostics</button>
-            </section>
-          )}
-
-          {page === "Faucet" && (
-            <section className="rounded-xl border border-white/10 bg-[#0d1626] p-6">
-              <h3 className="text-2xl font-bold text-white">Canopy Faucet</h3>
-              <p className="mt-3 text-sm text-slate-400">Faucet distribution is not configured in this Builder Desk instance. No tokens can be requested from this page yet.</p>
-            </section>
-          )}
-
-          {page === "Start" && (
-            <section className="rounded-xl border border-white/10 bg-[#0d1626] p-6">
-              <h3 className="text-2xl font-bold text-white">Get started with Canopy</h3>
-              <ol className="mt-4 list-decimal space-y-3 pl-5 text-sm text-slate-300">
-                <li>Connect and verify your Canopy node.</li>
-                <li>Explore blocks and network activity.</li>
-                <li>Inspect transactions using Fix a Tx.</li>
-                <li>Review wallet balances before preparing transactions.</li>
-                <li>Use API Playground for read-only RPC queries.</li>
-                <li>Review plugin health before deploying integrations.</li>
-              </ol>
-            </section>
-          )}
-
-          {page === "Changes" && (
-            <section className="rounded-xl border border-white/10 bg-[#0d1626] p-6">
-              <h3 className="text-2xl font-bold text-white">Changes</h3>
-              <ul className="mt-4 list-disc space-y-3 pl-5 text-sm text-slate-300">
-                <li>Network Explorer and block inspection.</li>
-                <li>Transaction lookup and failure diagnostics.</li>
-                <li>Wallet account loading and balance lookup.</li>
-                <li>Transaction preparation, signing and separate broadcast.</li>
-                <li>Plugin diagnostics and read-only API Playground.</li>
-                <li>Application and plugin workspace interfaces.</li>
-              </ul>
-            </section>
-          )}
+          <StaticWorkspacePages
+            page={page}
+            canopyApps={canopyApps}
+            onOpenPluginDiagnostics={() => setPage("Plugin Diagnostics")}
+          />
 
           {page !== "Network" && page !== "Fix a Tx" && page !== "Apps" && page !== "Plugin Diagnostics" && page !== "API Playground" && page !== "Transaction Workbench" && page !== "State Inspector" && page !== "Application Studio" && page !== "Plugin Workbench" && page !== "Faucet" && page !== "Start" && page !== "Changes" && (
             <section className="rounded-xl border border-white/10 bg-[#0d1626] p-8">
@@ -2152,28 +1561,6 @@ function App() {
   );
 }
 
-function StatCard({ icon: Icon, label, value, detail }: StatCardProps) {
-  return (
-    <div className="rounded-xl border border-white/10 bg-[#0d1626] p-5">
-      <div className="mb-5 flex items-center justify-between">
-        <p className="text-sm text-slate-500">{label}</p>
-        <Icon size={19} className="text-blue-400" />
-      </div>
-      <p className="text-2xl font-bold text-white">{value}</p>
-      <p className="mt-2 text-xs text-slate-500">{detail}</p>
-    </div>
-  );
-}
 
-function InfoRow({ label, value }: { label: string; value: unknown }) {
-  return (
-    <div className="flex flex-col gap-1 border-b border-white/5 py-3 sm:flex-row sm:items-center sm:justify-between">
-      <span className="text-xs text-slate-500">{label}</span>
-      <span className="max-w-full break-all font-mono text-xs text-slate-300 sm:max-w-[65%] sm:text-right">
-        {String(value)}
-      </span>
-    </div>
-  );
-}
 
 export default App;
