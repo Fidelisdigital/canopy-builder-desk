@@ -1,107 +1,127 @@
 # CANOPY BUILDER DESK & AGENTSHIELD
 ## Development Progress Checkpoint
 
-Last updated: 13 December 2026
+Last updated: 15 December 2026
 
 ---
 
-# CURRENT DEVELOPMENT PHASE
+## 1. CURRENT STATUS
 
 Project: Canopy Builder Desk
-Status: Foundation established, feature development in progress.
+Status: Core workspace implemented. Final cleanup and verification in progress.
 
-AgentShield: Planned, not yet started.
+Next project: AgentShield
+Status: Planned. Development has not started.
 
-## 1. COMPLETED WORK
+The Builder Desk has progressed beyond its original foundation stage. The current application includes network monitoring, block inspection, transaction diagnostics, wallet account and balance lookup, transaction preparation and submission interfaces, application directory, plugin diagnostics, state inspection, and a read-only API Playground.
 
-### Official Canopy source
-- Cloned official repository:
-  https://github.com/canopy-network/canopy
-- Local source: ~/official-canopy-source
-- Source version: v0.1.34+beta
-- Latest fetched main at time of inspection.
-- New binary compiled successfully.
-- Wallet and Explorer frontend assets built successfully.
-- Official source remains the technical authority.
+## 2. IMPLEMENTED BUILDER DESK MODULES
 
-### Existing Canopy node
-- Installed version: v0.1.18+beta
-- Original data directory: ~/.canopy
-- Original node data preserved.
-- Backup created and archive verified.
-- Isolated copy created at ~/canopy-upgrade-test.
-- Isolated copy compared successfully against original.
-- Upgrade to v0.1.34+beta NOT performed.
-- Last confirmed node process state: stopped.
-- Do not overwrite the old binary or original data without a verified upgrade procedure.
+### Network
+- Live node height and version queries.
+- Periodic network refresh.
+- Recent block listing.
+- Block detail inspection.
+- Block transaction query and pagination.
+- Block event inspection.
+- Header and transaction-query discrepancy warning.
+- Peer, consensus and resource monitoring remain limited pending secured admin RPC access.
 
-### Builder Desk backend
-- Node.js and TypeScript configured.
-- Express and CORS installed.
-- Backend directory: server/
-- API server port: 8081.
-- Existing local Canopy RPC: http://127.0.0.1:50002
-- Initial endpoint: GET /api/height
-- Successfully retrieved block height from the old node.
-- Correctly returned HTTP 502 when the node was unavailable.
-- CANOPY_RPC_URL should become configurable before deployment.
+### Fix a Tx
+- Transaction lookup by hash.
+- Committed and pending status presentation where supplied by the node.
+- Failed transaction cache query.
+- Clear distinction between an unsuccessful lookup and proof of transaction failure.
+- Historical log-based failure explanations remain pending.
 
-### Builder Desk frontend
-- React 19 and TypeScript installed.
-- Vite configured.
-- Tailwind CSS installed.
-- lucide-react installed.
-- Base application styling configured.
-- Production build tested successfully.
-- Main application interface has not yet been implemented.
+### Transaction Workbench
+- Local keystore account listing.
+- Account balance lookup.
+- Fee parameter retrieval.
+- Recipient, amount, fee and memo validation.
+- Transaction preparation through the local node admin interface.
+- Separate broadcast action with user confirmation.
+- Signing and broadcast have not been verified with a controlled test wallet.
+- Do not use real funds for acceptance testing.
 
-### Project documentation
-- PROJECT_MASTER_PLAN.md created.
-- Full Builder Desk and AgentShield scope documented.
+### Apps
+- Application directory.
+- Search and filtering.
+- Application detail inspector.
+- HeirGuard and Proof of Help Network entries.
+- Deployment and ownership verification remain pending.
 
-## 2. CURRENT FILE STRUCTURE
+### Plugin Diagnostics
+- Plugin RPC connectivity checks.
+- Runtime and log evidence display.
+- Diagnostics do not execute transaction callbacks.
+- CheckTx and DeliverTx callback verification remains pending.
 
-canopy-builder-desk/
-- client/
-  - React and TypeScript application
-- server/
-  - Express and TypeScript backend
-- PROJECT_MASTER_PLAN.md
-- PROJECT_PROGRESS.md
+### State Inspector
+- Read-only account balance and state lookup.
 
-## 3. IMMEDIATE NEXT TASKS
+### API Playground
+- Configurable read-only request interface.
+- Approved endpoint allowlist.
+- Wallet signing, transaction submission and admin operations are excluded.
 
-1. Inspect official Canopy RPC route definitions and handlers.
-2. Verify network status and block query structures.
-3. Verify latest block query structures.
-4. Verify transaction-by-hash query structures.
-5. Verify failed transaction and log query structures.
-6. Update backend using verified interfaces.
-7. Build the Network dashboard.
-8. Build Fix a Tx.
-9. Test both modules against the local node.
+### Other workspace sections
+- Application Studio: informational interface; automated scaffolding and deployment are not connected.
+- Plugin Workbench: informational interface linked to diagnostics.
+- Faucet: distribution is not configured.
+- Start and Changes: documentation sections.
 
-Do not invent RPC endpoints or request formats.
+## 3. BACKEND AND SECURITY
 
-## 4. REMAINING BUILDER DESK SCOPE
+Backend directory: server/
+API port: 8081
+Local Canopy RPC: http://127.0.0.1:50002
+Plugin RPC: http://127.0.0.1:50010
 
-- Network
-- Fix a Tx
-- Apps
-- Faucet
-- Start
-- Changes
-- Application Inspector
-- API Playground
-- Plugin diagnostics
-- Transaction testing
-- State inspection
-- Developer documentation
-- Deployment
+Implemented backend protections include:
+- Helmet security headers.
+- CORS configuration.
+- JSON request body size limit.
+- General API rate limiting.
+- Additional wallet and transaction submission rate limits.
+- Wallet request validation.
+- Read-only API Playground allowlist.
+- RPC request timeout.
+- Localhost backend binding.
 
-## 5. AGENTSHIELD STATUS
+Previously verified:
+- Backend TypeScript typecheck passed.
+- API health endpoint returned HTTP 200.
+- Invalid wallet recipient was rejected.
+- Empty transaction submission was rejected.
 
-Not started.
+These checks do not constitute a full security audit.
+
+## 4. NODE AND SOURCE
+
+Official Canopy source:
+https://github.com/canopy-network/canopy
+
+Source version previously compiled: v0.1.34+beta.
+
+Original node data directory: ~/.canopy
+
+The original node data and prior backups must remain preserved. Do not overwrite the original node binary or data directory without a separately verified upgrade procedure.
+
+## 5. REMAINING BUILDER DESK ACCEPTANCE WORK
+
+1. Resolve all frontend ESLint and TypeScript errors.
+2. Run the frontend production build.
+3. Run backend typecheck and security checks.
+4. Verify the application in the browser.
+5. Test wallet signing only with a controlled test wallet and no real funds.
+6. Verify transaction callback behavior in a controlled plugin test.
+7. Review Git changes and remove only temporary files that are confirmed unnecessary.
+8. Freeze the Builder Desk scope after verification.
+
+Do not claim wallet signing, broadcast, or plugin callback testing is complete until those tests have actually passed.
+
+## 6. AGENTSHIELD
 
 Planned transaction concepts:
 - register_agent
@@ -118,24 +138,15 @@ Planned security requirements:
 - Fund recovery.
 - Security testing before real funds.
 
-Build AgentShield only after the agreed Builder Desk milestones.
+AgentShield development begins after the Builder Desk acceptance checklist is closed.
 
-## 6. DEVELOPMENT RULES
+## 7. DEVELOPMENT RULES
 
-- Use official Canopy source as technical authority.
-- Preserve working code.
+- Use official Canopy source as the technical authority.
+- Preserve working code and existing backups.
 - Verify interfaces before implementation.
+- Do not invent RPC endpoints or request formats.
 - Use TypeScript where practical.
-- Test each completed feature.
-- Display clear success and failure results.
-- Back up before risky changes.
-- Never silently remove planned features.
-- Update this checkpoint after significant milestones.
-
-## 7. NEXT SESSION INSTRUCTION
-
-Resume from official Canopy RPC inspection.
-
-Do not restart the project or repeat completed setup.
-
-Continue from the current files and verified progress.
+- Keep read-only and transaction execution capabilities clearly separated.
+- Never test with real funds.
+- Update this checkpoint after verified milestones.

@@ -1,37 +1,29 @@
 import { useCallback, useEffect, useState } from "react";
+import type { ReactNode } from "react";
 import {
   Activity, Blocks, CheckCircle2, CircleAlert, Clock3,
   Code2, Database, FileSearch,
   LayoutDashboard, Network, RefreshCw, Search, Server,
   ShieldCheck, XCircle, Puzzle, ArrowLeftRight
 } from "lucide-react";
+import type { LucideIcon } from "lucide-react";
+import { request } from "./api/canopyApi";
+import type {
+  ApiResponse,
+  CanopyBlock,
+  CanopyEvent,
+  CanopyRecord,
+  CanopyTransaction,
+  PluginDiagnostics,
+  WalletAccount,
+  WalletBalance,
+} from "./types/canopy";
 
-const API = "http://127.0.0.1:8081/api";
-
-type ApiResponse = {
-  ok: boolean;
-  data?: any;
-  error?: string;
-  details?: any;
-};
-
-async function request(path: string, options?: RequestInit): Promise<ApiResponse> {
-  const response = await fetch(`${API}${path}`, {
-    ...options,
-    headers: { "Content-Type": "application/json", ...options?.headers },
-  });
-
-  const result = await response.json();
-
-  if (!response.ok || result.ok === false) {
-    const message =
-      response.status === 404 || result.status === 404
-        ? "Transaction not found. This does not prove that the transaction failed."
-        : result.error || `Request failed: ${response.status}`;
-    throw new Error(message);
-  }
-
-  return result;
+interface StatCardProps {
+  icon: LucideIcon;
+  label: string;
+  value: ReactNode;
+  detail: string;
 }
 
 function formatByteField(value: unknown): string {
@@ -47,6 +39,18 @@ function formatByteField(value: unknown): string {
   return typeof value === "string" && value.trim()
     ? value
     : "Not provided";
+}
+
+function formatDisplayValue(value: unknown): string {
+  if (
+    typeof value === "string" ||
+    typeof value === "number" ||
+    typeof value === "boolean"
+  ) {
+    return String(value);
+  }
+
+  return "Not returned";
 }
 
 
@@ -79,16 +83,16 @@ function App() {
   const [page, setPage] = useState("Network");
   const [height, setHeight] = useState<number | null>(null);
   const [nodeVersion, setNodeVersion] = useState("Checking...");
-  const [blocks, setBlocks] = useState<any[]>([]);
+  const [blocks, setBlocks] = useState<CanopyBlock[]>([]);
   const [nodeOnline, setNodeOnline] = useState(false);
   const [loading, setLoading] = useState(true);
   const [lastUpdated, setLastUpdated] = useState("");
   const [rpcLatency, setRpcLatency] = useState<number | null>(null);
   const [networkError, setNetworkError] = useState("");
-  const [selectedBlock, setSelectedBlock] = useState<any>(null);
+  const [selectedBlock, setSelectedBlock] = useState<CanopyBlock | null>(null);
   const [selectedBlockLoading, setSelectedBlockLoading] = useState(false);
   const [selectedBlockError, setSelectedBlockError] = useState("");
-  const [blockTransactions, setBlockTransactions] = useState<any[]>([]);
+  const [blockTransactions, setBlockTransactions] = useState<CanopyTransaction[]>([]);
   const [blockTxPage, setBlockTxPage] = useState(1);
   const [blockTxTotalPages, setBlockTxTotalPages] = useState(1);
   const [blockTxTotalCount, setBlockTxTotalCount] = useState(0);
@@ -96,15 +100,16 @@ function App() {
   const [blockTxError, setBlockTxError] = useState("");
 
   const [txHash, setTxHash] = useState("");
-  const [txResult, setTxResult] = useState<any>(null);
+  const [txResult, setTxResult] = useState<CanopyRecord | null>(null);
   const [txError, setTxError] = useState("");
   const [txLoading, setTxLoading] = useState(false);
 
-  const [failedTxs, setFailedTxs] = useState<any[]>([]);
+  const [failedTxs, setFailedTxs] = useState<CanopyTransaction[]>([]);
   const [failedTxLoading, setFailedTxLoading] = useState(false);
   const [failedTxError, setFailedTxError] = useState("");
+  const [failedTxLoaded, setFailedTxLoaded] = useState(false);
 
-  const [playgroundResult, setPlaygroundResult] = useState<any>(null);
+  const [playgroundResult, setPlaygroundResult] = useState<ApiResponse | null>(null);
   const [playgroundError, setPlaygroundError] = useState("");
   const [playgroundLoading, setPlaygroundLoading] = useState(false);
   const [playgroundPath, setPlaygroundPath] = useState("/v1/query/height");
@@ -116,13 +121,13 @@ function App() {
   const [appFilter, setAppFilter] = useState("All");
   const [selectedAppId, setSelectedAppId] = useState<string | null>(null);
 
-  const [pluginDiagnostics, setPluginDiagnostics] = useState<any>(null);
+  const [pluginDiagnostics, setPluginDiagnostics] = useState<PluginDiagnostics | null>(null);
   const [pluginDiagnosticsLoading, setPluginDiagnosticsLoading] = useState(false);
   const [pluginDiagnosticsError, setPluginDiagnosticsError] = useState("");
-  const [walletBalance, setWalletBalance] = useState<any>(null);
+  const [walletBalance, setWalletBalance] = useState<WalletBalance | null>(null);
   const [walletBalanceLoading, setWalletBalanceLoading] = useState(false);
   const [walletBalanceError, setWalletBalanceError] = useState("");
-  const [walletAccounts, setWalletAccounts] = useState<any[]>([]);
+  const [walletAccounts, setWalletAccounts] = useState<WalletAccount[]>([]);
   const [walletLoading, setWalletLoading] = useState(false);
   const [walletError, setWalletError] = useState("");
   const [walletFee, setWalletFee] = useState("");
@@ -132,13 +137,13 @@ function App() {
   const [walletAmount, setWalletAmount] = useState("");
   const [walletMemo, setWalletMemo] = useState("");
   const [walletPreparing, setWalletPreparing] = useState(false);
-  const [walletPrepared, setWalletPrepared] = useState<any>(null);
+  const [walletPrepared, setWalletPrepared] = useState<CanopyRecord | null>(null);
   const [walletSubmitLoading, setWalletSubmitLoading] = useState(false);
-  const [walletSubmitResult, setWalletSubmitResult] = useState<any>(null);
+  const [walletSubmitResult, setWalletSubmitResult] = useState<CanopyRecord | null>(null);
   const [walletSubmitError, setWalletSubmitError] = useState("");
 
   const [inspectorAddress, setInspectorAddress] = useState("");
-  const [inspectorAccount, setInspectorAccount] = useState<any>(null);
+  const [inspectorAccount, setInspectorAccount] = useState<CanopyRecord | null>(null);
   const [inspectorLoading, setInspectorLoading] = useState(false);
   const [inspectorError, setInspectorError] = useState("");
 
@@ -170,10 +175,17 @@ function App() {
       setBlocks(Array.isArray(results) ? results : []);
 
       const version = versionResponse?.data;
+      const versionValue =
+        version !== null &&
+        typeof version === "object" &&
+        !Array.isArray(version)
+          ? version.version
+          : version;
+      const versionLabel = formatDisplayValue(versionValue);
       setNodeVersion(
-        typeof version === "string"
-          ? version
-          : version?.version ?? "Version unavailable"
+        versionLabel === "Not returned"
+          ? "Version unavailable"
+          : versionLabel
       );
 
       setNodeOnline(true);
@@ -189,22 +201,144 @@ function App() {
   }, []);
 
   useEffect(() => {
-    void loadNetwork();
+    const initialTimer = window.setTimeout(() => void loadNetwork(), 0);
     const timer = window.setInterval(() => void loadNetwork(), 15000);
-    return () => window.clearInterval(timer);
+
+    return () => {
+      window.clearTimeout(initialTimer);
+      window.clearInterval(timer);
+    };
   }, [loadNetwork]);
+
+  const loadWalletData = useCallback(async () => {
+    setWalletLoading(true);
+    setWalletError("");
+
+    try {
+      const [accountsResponse, feeResponse] = await Promise.all([
+        request("/wallet/accounts"),
+        request("/wallet/fee-params", { method: "POST", body: "{}" }),
+      ]);
+
+      const rawAccounts = accountsResponse.data;
+      let records: WalletAccount[] = [];
+
+      if (Array.isArray(rawAccounts)) {
+        records = rawAccounts;
+      } else if (Array.isArray(rawAccounts?.nicknames)) {
+        records = rawAccounts.nicknames;
+      } else if (Array.isArray(rawAccounts?.accounts)) {
+        records = rawAccounts.accounts;
+      } else if (Array.isArray(rawAccounts?.results)) {
+        records = rawAccounts.results;
+      } else if (rawAccounts && typeof rawAccounts === "object") {
+        records = Object.entries(rawAccounts).map(([address, account]) => {
+          const accountRecord: CanopyRecord =
+            account !== null &&
+            typeof account === "object" &&
+            !Array.isArray(account)
+              ? account as CanopyRecord
+              : {};
+
+          const nickname =
+            accountRecord.nickname ?? accountRecord.Nickname;
+
+          return {
+            ...accountRecord,
+            address:
+              typeof accountRecord.address === "string"
+                ? accountRecord.address
+                : address,
+            nickname:
+              typeof nickname === "string" ? nickname : "",
+          };
+        });
+      }
+
+      const normalized = records
+        .map((item: WalletAccount) =>
+          typeof item === "string" ? { nickname: item } : item
+        )
+        .filter((item: WalletAccount) =>
+          String(item?.nickname ?? item?.Nickname ?? "").trim()
+        );
+
+      setWalletAccounts(normalized);
+
+      if (!walletNickname && normalized.length) {
+        setWalletNickname(
+          String(normalized[0].nickname ?? normalized[0].Nickname ?? "")
+        );
+      }
+
+      const feeData = feeResponse.data;
+      const sendFee =
+        feeData?.sendFee ??
+        feeData?.SendFee ??
+        feeData?.params?.sendFee ??
+        feeData?.params?.SendFee ??
+        feeData?.feeParams?.sendFee;
+
+      if (sendFee !== undefined && sendFee !== null) {
+        setWalletFee(String(sendFee));
+      }
+    } catch (error) {
+      setWalletError(
+        error instanceof Error ? error.message : "Unable to load wallet data."
+      );
+    } finally {
+      setWalletLoading(false);
+    }
+  }, [walletNickname]);
+
+  const loadWalletBalance = useCallback(async () => {
+    const account = walletAccounts.find((item: WalletAccount) =>
+      String(item.nickname ?? item.Nickname ?? "") === walletNickname
+    );
+
+    const address = String(account?.address ?? account?.Address ?? "");
+
+    setWalletBalance(null);
+    setWalletBalanceError("");
+
+    if (!address) return;
+
+    setWalletBalanceLoading(true);
+
+    try {
+      const response = await request("/wallet/balance", {
+        method: "POST",
+        body: JSON.stringify({ address }),
+      });
+
+      setWalletBalance(
+        response.data ? response.data as WalletBalance : null
+      );
+    } catch (error) {
+      setWalletBalanceError(
+        error instanceof Error ? error.message : "Unable to retrieve account balance."
+      );
+    } finally {
+      setWalletBalanceLoading(false);
+    }
+  }, [walletAccounts, walletNickname]);
+
 
   useEffect(() => {
     if (page === "Transaction Workbench") {
-      void loadWalletData();
+      void Promise.resolve().then(loadWalletData);
     }
-  }, [page]);
+  }, [page, loadWalletData]);
 
   useEffect(() => {
-    if (page === "Transaction Workbench" && walletNickname && walletAccounts.length) {
-      void loadWalletBalance();
+    if (
+      page === "Transaction Workbench" &&
+      walletNickname &&
+      walletAccounts.length
+    ) {
+      void Promise.resolve().then(loadWalletBalance);
     }
-  }, [page, walletNickname, walletAccounts]);
+  }, [page, walletNickname, walletAccounts, loadWalletBalance]);
 
 
 
@@ -255,7 +389,9 @@ function App() {
 
     try {
       const response = await request(`/network/block/${blockHeight}`);
-      setSelectedBlock(response.data);
+      setSelectedBlock(
+        response.data ? response.data as CanopyBlock : null
+      );
       await loadBlockTransactions(blockHeight, 1);
     } catch (error) {
       setSelectedBlockError(
@@ -284,7 +420,7 @@ function App() {
       const response = await request(
         `/transactions/${encodeURIComponent(hash)}`
       );
-      setTxResult(response.data);
+      setTxResult(response.data ?? null);
     } catch (error) {
       setTxError(
         error instanceof Error ? error.message : "Transaction lookup failed."
@@ -314,6 +450,7 @@ function App() {
             : [];
 
       setFailedTxs(records);
+      setFailedTxLoaded(true);
     } catch (error) {
       setFailedTxs([]);
       setFailedTxError(
@@ -377,7 +514,9 @@ function App() {
 
     try {
       const response = await request("/plugins/diagnostics");
-      setPluginDiagnostics(response.data);
+      setPluginDiagnostics(
+        response.data ? response.data as PluginDiagnostics : null
+      );
     } catch (error) {
       setPluginDiagnosticsError(
         error instanceof Error ? error.message : "Plugin diagnostics failed."
@@ -387,102 +526,6 @@ function App() {
     }
   }
 
-  async function loadWalletData() {
-    setWalletLoading(true);
-    setWalletError("");
-
-    try {
-      const [accountsResponse, feeResponse] = await Promise.all([
-        request("/wallet/accounts"),
-        request("/wallet/fee-params", { method: "POST", body: "{}" }),
-      ]);
-
-      const rawAccounts = accountsResponse.data;
-      let records: any[] = [];
-
-      if (Array.isArray(rawAccounts)) {
-        records = rawAccounts;
-      } else if (Array.isArray(rawAccounts?.nicknames)) {
-        records = rawAccounts.nicknames;
-      } else if (Array.isArray(rawAccounts?.accounts)) {
-        records = rawAccounts.accounts;
-      } else if (Array.isArray(rawAccounts?.results)) {
-        records = rawAccounts.results;
-      } else if (rawAccounts && typeof rawAccounts === "object") {
-        records = Object.entries(rawAccounts).map(
-          ([address, account]: [string, any]) => ({
-            ...account,
-            address: account?.address ?? address,
-            nickname: account?.nickname ?? account?.Nickname ?? "",
-          })
-        );
-      }
-
-      const normalized = records
-        .map((item: any) =>
-          typeof item === "string" ? { nickname: item } : item
-        )
-        .filter((item: any) =>
-          String(item?.nickname ?? item?.Nickname ?? "").trim()
-        );
-
-      setWalletAccounts(normalized);
-
-      if (!walletNickname && normalized.length) {
-        setWalletNickname(
-          String(normalized[0].nickname ?? normalized[0].Nickname ?? "")
-        );
-      }
-
-      const feeData = feeResponse.data;
-      const sendFee =
-        feeData?.sendFee ??
-        feeData?.SendFee ??
-        feeData?.params?.sendFee ??
-        feeData?.params?.SendFee ??
-        feeData?.feeParams?.sendFee;
-
-      if (sendFee !== undefined && sendFee !== null) {
-        setWalletFee(String(sendFee));
-      }
-    } catch (error) {
-      setWalletError(
-        error instanceof Error ? error.message : "Unable to load wallet data."
-      );
-    } finally {
-      setWalletLoading(false);
-    }
-  }
-
-  async function loadWalletBalance() {
-    const account = walletAccounts.find((item: any) =>
-      String(item.nickname ?? item.Nickname ?? "") === walletNickname
-    );
-
-    const address = String(account?.address ?? account?.Address ?? "");
-
-    setWalletBalance(null);
-    setWalletBalanceError("");
-
-    if (!address) return;
-
-    setWalletBalanceLoading(true);
-
-    try {
-      const response = await request("/wallet/balance", {
-        method: "POST",
-        body: JSON.stringify({ address }),
-      });
-
-      setWalletBalance(response.data);
-    } catch (error) {
-      setWalletBalanceError(
-        error instanceof Error ? error.message : "Unable to retrieve account balance."
-      );
-    } finally {
-      setWalletBalanceLoading(false);
-    }
-  }
 
   async function inspectAccount() {
     const address = inspectorAddress.trim();
@@ -503,7 +546,7 @@ function App() {
         body: JSON.stringify({ address }),
       });
 
-      setInspectorAccount(response.data);
+      setInspectorAccount(response.data ?? null);
     } catch (error) {
       setInspectorError(
         error instanceof Error ? error.message : "Unable to inspect account."
@@ -582,7 +625,7 @@ function App() {
         }),
       });
 
-      setWalletPrepared(response.data);
+      setWalletPrepared(response.data ?? null);
       setWalletPassword("");
     } catch (error) {
       setWalletError(
@@ -612,7 +655,7 @@ function App() {
         body: JSON.stringify({ transaction: walletPrepared }),
       });
 
-      setWalletSubmitResult(response.data);
+      setWalletSubmitResult(response.data ?? null);
     } catch (error) {
       setWalletSubmitError(
         error instanceof Error ? error.message : "Transaction submission failed."
@@ -712,8 +755,8 @@ function App() {
             >
               <Icon size={18} />
               {name}
-              {name !== "Network" && name !== "Fix a Tx" && name !== "Apps" && name !== "Plugin Diagnostics" && name !== "Transaction Workbench" && (
-                <span className="ml-auto text-xs text-slate-600">Soon</span>
+              {["Application Studio", "Plugin Workbench", "Faucet"].includes(name) && (
+                <span className="ml-auto text-xs text-slate-600">Limited</span>
               )}
             </button>
           ))}
@@ -914,12 +957,22 @@ function App() {
                           ) : blockTxError ? (
                             <p className="text-sm text-red-300">{blockTxError}</p>
                           ) : transactions.length === 0 ? (
-                            <p className="text-xs text-slate-500">
-                              The Canopy transaction query returned no records.
-                            </p>
+                            <div className="space-y-2">
+                              <p className="text-xs text-slate-400">
+                                Transaction records returned by query: 0.
+                              </p>
+                              {Number(header.totalTxs ?? 0) > 0 && (
+                                <div className="rounded-lg border border-amber-500/20 bg-amber-500/5 p-3 text-xs leading-5 text-amber-200">
+                                  Header and transaction query do not currently reconcile.
+                                  The block header declares {header.totalTxs} transactions,
+                                  but the transaction query returned no records.
+                                  This does not establish that the block contains no transactions.
+                                </div>
+                              )}
+                            </div>
                           ) : (
                             <div className="space-y-2">
-                              {transactions.map((tx: any, index: number) => (
+                              {transactions.map((tx: CanopyTransaction, index: number) => (
                                 <div
                                   key={tx.txHash || `transaction-${index}`}
                                   className="rounded-lg border border-white/5 bg-black/20 p-3"
@@ -949,7 +1002,7 @@ function App() {
                                       type="button"
                                       disabled={!tx.txHash}
                                       onClick={() => {
-                                        setTxHash(tx.txHash);
+                                        setTxHash(tx.txHash ?? "");
                                         setTxResult(null);
                                         setTxError("");
                                         setPage("Fix a Tx");
@@ -992,7 +1045,7 @@ function App() {
                             <p className="text-xs text-slate-500">No events returned for this block.</p>
                           ) : (
                             <div className="space-y-2">
-                              {events.map((event: any, index: number) => (
+                              {events.map((event: CanopyEvent, index: number) => (
                                 <div key={`${event.eventType || "event"}-${index}`} className="rounded-lg border border-white/5 bg-black/20 p-3">
                                   <p className="text-sm font-medium text-blue-300">
                                     {event.eventType || "Event"}
@@ -1088,7 +1141,7 @@ function App() {
                       className="w-full rounded-lg border border-white/10 bg-[#080d18] px-3 py-3 text-sm text-white outline-none focus:border-blue-500"
                     >
                       <option value="">Select wallet account</option>
-                      {walletAccounts.map((account: any, index: number) => {
+                      {walletAccounts.map((account: WalletAccount, index: number) => {
                         const nickname = String(
                           account.nickname ?? account.Nickname ?? ""
                         );
@@ -1472,13 +1525,15 @@ function App() {
 
                 {!failedTxLoading && !failedTxError && failedTxs.length === 0 && (
                   <div className="p-5 text-sm text-slate-500">
-                    Select "Load failed transactions" to query the node. An empty result does not establish that no transactions have failed.
+                    {failedTxLoaded
+                      ? "No failed transactions are currently exposed by the node's failed-transaction cache. This does not establish that no transactions have failed."
+                      : 'Select "Load failed transactions" to query the node.'}
                   </div>
                 )}
 
                 {failedTxs.length > 0 && (
                   <div className="divide-y divide-white/5">
-                    {failedTxs.map((tx: any, index: number) => {
+                    {failedTxs.map((tx: CanopyTransaction, index: number) => {
                       const hash = tx.txHash || tx.hash || tx.transactionHash || "";
                       return (
                         <div key={hash || `failed-${index}`} className="space-y-2 p-5">
@@ -1762,7 +1817,7 @@ function App() {
                     </div>
 
                     <div className="grid gap-3 sm:grid-cols-2">
-                      {pluginDiagnostics.checks.map((check: any) => (
+                      {(pluginDiagnostics.checks ?? []).map((check: CanopyRecord) => (
                         <div key={check.path} className="rounded-lg border border-white/10 bg-white/[0.02] p-4">
                           <div className="flex items-center justify-between gap-2">
                             <span className="font-mono text-sm text-white">{check.path}</span>
@@ -1782,7 +1837,7 @@ function App() {
                     <div className="rounded-lg border border-white/10 p-4">
                       <h4 className="mb-3 text-sm font-semibold text-white">Runtime evidence</h4>
                       <div className="grid gap-3 sm:grid-cols-2">
-                        {(pluginDiagnostics.evidence || []).map((item: any) => (
+                        {(pluginDiagnostics.evidence || []).map((item: WalletAccount) => (
                           <div key={item.name} className="rounded-lg border border-white/10 bg-white/[0.02] p-3">
                             <div className="flex items-center justify-between gap-2">
                               <span className="text-sm text-slate-300">{item.name}</span>
@@ -1798,7 +1853,14 @@ function App() {
                       <div className="mt-4 border-t border-white/10 pt-3">
                         <InfoRow label="Plugin processes detected" value={pluginDiagnostics.processCount ?? 0} />
                         <InfoRow label="Plugin log readable" value={pluginDiagnostics.logReadable ? "Yes" : "No"} />
-                        <InfoRow label="Last checked" value={new Date(pluginDiagnostics.checkedAt).toLocaleString()} />
+                        <InfoRow
+                          label="Last checked"
+                          value={
+                            pluginDiagnostics.checkedAt
+                              ? new Date(pluginDiagnostics.checkedAt).toLocaleString()
+                              : "Not available"
+                          }
+                        />
                       </div>
                     </div>
 
@@ -1901,7 +1963,7 @@ function App() {
                     <div>
                       <h4 className="text-sm font-semibold text-white">Response</h4>
                       <p className="mt-1 text-xs text-slate-400">
-                        HTTP {playgroundResult.status} · {playgroundResult.elapsedMs} ms
+                        HTTP {playgroundResult.status ?? "Unknown"} · {playgroundResult.elapsedMs ?? "Unknown"} ms
                       </p>
                     </div>
                     <button
@@ -1966,19 +2028,19 @@ function App() {
                       <StatCard
                         icon={Database}
                         label="Account balance"
-                        value={inspectorAccount.amount ?? inspectorAccount.Amount ?? "Not returned"}
+                        value={formatDisplayValue(inspectorAccount.amount ?? inspectorAccount.Amount)}
                         detail="Amount reported by node"
                       />
                       <StatCard
                         icon={Activity}
                         label="Total balance"
-                        value={inspectorAccount.totalAmount ?? inspectorAccount.TotalAmount ?? "Not returned"}
+                        value={formatDisplayValue(inspectorAccount.totalAmount ?? inspectorAccount.TotalAmount)}
                         detail="Total amount reported"
                       />
                       <StatCard
                         icon={Clock3}
                         label="Account nonce"
-                        value={inspectorAccount.nonce ?? inspectorAccount.Nonce ?? "Not returned"}
+                        value={formatDisplayValue(inspectorAccount.nonce ?? inspectorAccount.Nonce)}
                         detail="Account sequence"
                       />
                     </div>
@@ -2073,7 +2135,7 @@ function App() {
             </section>
           )}
 
-          {page !== "Network" && page !== "Fix a Tx" && page !== "Apps" && page !== "Plugin Diagnostics" && page !== "API Playground" && page !== "Transaction Workbench" && (
+          {page !== "Network" && page !== "Fix a Tx" && page !== "Apps" && page !== "Plugin Diagnostics" && page !== "API Playground" && page !== "Transaction Workbench" && page !== "State Inspector" && page !== "Application Studio" && page !== "Plugin Workbench" && page !== "Faucet" && page !== "Start" && page !== "Changes" && (
             <section className="rounded-xl border border-white/10 bg-[#0d1626] p-8">
               <div className="mb-4 flex h-12 w-12 items-center justify-center rounded-xl bg-blue-500/10 text-blue-400">
                 <LayoutDashboard size={23} />
@@ -2090,7 +2152,7 @@ function App() {
   );
 }
 
-function StatCard({ icon: Icon, label, value, detail }: any) {
+function StatCard({ icon: Icon, label, value, detail }: StatCardProps) {
   return (
     <div className="rounded-xl border border-white/10 bg-[#0d1626] p-5">
       <div className="mb-5 flex items-center justify-between">

@@ -1,5 +1,7 @@
 import express from "express";
 import cors from "cors";
+import helmet from "helmet";
+import { rateLimit } from "express-rate-limit";
 import { readdir, readFile } from "node:fs/promises";
 
 const app = express();
@@ -20,8 +22,37 @@ const PLUGIN_RPC_URL = (
 const CORS_ORIGIN =
   process.env.CORS_ORIGIN || "http://localhost:5173";
 
+app.use(helmet());
 app.use(cors({ origin: CORS_ORIGIN }));
 app.use(express.json({ limit: "1mb" }));
+
+const apiLimiter = rateLimit({
+  windowMs: 15 * 60 * 1000,
+  limit: 300,
+  standardHeaders: "draft-8",
+  legacyHeaders: false,
+  message: { ok: false, error: "Too many API requests. Try again later." },
+});
+
+const walletLimiter = rateLimit({
+  windowMs: 15 * 60 * 1000,
+  limit: 30,
+  standardHeaders: "draft-8",
+  legacyHeaders: false,
+  message: { ok: false, error: "Too many wallet requests. Try again later." },
+});
+
+const submitLimiter = rateLimit({
+  windowMs: 15 * 60 * 1000,
+  limit: 10,
+  standardHeaders: "draft-8",
+  legacyHeaders: false,
+  message: { ok: false, error: "Too many transaction submissions. Try again later." },
+});
+
+app.use("/api", apiLimiter);
+app.use("/api/wallet", walletLimiter);
+app.use("/api/wallet/submit-transaction", submitLimiter);
 
 type RpcMethod = "GET" | "POST";
 
@@ -335,7 +366,8 @@ app.get("/api/plugins/diagnostics", async (_req, res) => {
 
       try {
         const cmdline = await readFile(`/proc/${entry}/cmdline`, "utf8");
-        if (cmdline.includes("canopy-upgrade-v034/plugin/go/go-plugin")) {
+        const executable = cmdline.split("\0", 1)[0];
+        if (executable.endsWith("/plugin/go/go-plugin")) {
           pluginProcess = true;
           processCount++;
         }
@@ -349,8 +381,7 @@ app.get("/api/plugins/diagnostics", async (_req, res) => {
 
   const handshakeStarted =
     log.includes("Handshaking with FSM") &&
-    log.includes("Received FSM response") &&
-    log.includes("Loaded pluginConfig");
+    log.includes("Received FSM response");
 
   const beginObserved = /Received begin request from FSM/i.test(log);
   const endObserved = /Received end request from FSM/i.test(log);
@@ -366,16 +397,16 @@ app.get("/api/plugins/diagnostics", async (_req, res) => {
     {
       name: "FSM handshake",
       status: handshakeStarted
-        ? "Confirmed: FSM response received and plugin configuration loaded"
+        ? "FSM handshake response observed"
         : logReadable ? "Not confirmed in available log" : "Log unavailable",
       verified: handshakeStarted,
     },
     {
       name: "Schema registration",
-      status: handshakeStarted
-        ? "Acknowledged during FSM handshake. The node accepted the plugin configuration."
-        : logReadable ? "Registration acknowledgement not confirmed" : "Log unavailable",
-      verified: handshakeStarted,
+      status: logReadable
+        ? "Not independently verified by available log evidence"
+        : "Log unavailable",
+      verified: false,
     },
     {
       name: "BeginBlock callback",
@@ -508,10 +539,10 @@ app.post("/api/wallet/prepare-send", (req, res) => {
   if (
     typeof nickname !== "string" || !nickname.trim() ||
     typeof password !== "string" || !password ||
-    typeof output !== "string" || !output.trim() ||
+    typeof output !== "string" || !/^[0-9a-fA-F]{40}$/.test(output.trim()) ||
     !Number.isSafeInteger(amount) || amount <= 0 ||
     !Number.isSafeInteger(fee) || fee < 0 ||
-    (memo !== undefined && typeof memo !== "string")
+    (memo !== undefined && (typeof memo !== "string" || memo.length > 256))
   ) {
     return res.status(400).json({
       ok: false,
