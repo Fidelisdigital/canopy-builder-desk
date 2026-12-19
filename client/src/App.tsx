@@ -10,6 +10,7 @@ import { InfoRow } from "./components/shared/InfoRow";
 import { NetworkStats } from "./components/network/NetworkStats";
 import { LatestBlocksTable } from "./components/network/LatestBlocksTable";
 import { AppsPage } from "./components/apps/AppsPage";
+import { AppchainsPage } from "./components/appchains/AppchainsPage";
 import { PluginDiagnosticsPage } from "./components/diagnostics/PluginDiagnosticsPage";
 import { ApiPlaygroundPage } from "./components/playground/ApiPlaygroundPage";
 import { StateInspectorPage } from "./components/inspector/StateInspectorPage";
@@ -617,6 +618,7 @@ function App() {
     { name: "Faucet", icon: Database },
     { name: "Start", icon: Code2 },
     { name: "Changes", icon: Activity },
+    { name: "Appchains", icon: Network },
     { name: "API Playground", icon: Code2 },
   ];
 
@@ -1477,6 +1479,8 @@ function App() {
           )}
 
 
+          {page === "Appchains" && <AppchainsPage />}
+
           {page === "Apps" && (
             <AppsPage
               canopyApps={canopyApps}
@@ -1544,7 +1548,7 @@ function App() {
             onOpenPluginDiagnostics={() => setPage("Plugin Diagnostics")}
           />
 
-          {page !== "Network" && page !== "Fix a Tx" && page !== "Apps" && page !== "Plugin Diagnostics" && page !== "API Playground" && page !== "Transaction Workbench" && page !== "State Inspector" && page !== "Application Studio" && page !== "Plugin Workbench" && page !== "Faucet" && page !== "Start" && page !== "Changes" && (
+          {page !== "Appchains" && page !== "Network" && page !== "Fix a Tx" && page !== "Apps" && page !== "Plugin Diagnostics" && page !== "API Playground" && page !== "Transaction Workbench" && page !== "State Inspector" && page !== "Application Studio" && page !== "Plugin Workbench" && page !== "Faucet" && page !== "Start" && page !== "Changes" && (
             <section className="rounded-xl border border-white/10 bg-[#0d1626] p-8">
               <div className="mb-4 flex h-12 w-12 items-center justify-center rounded-xl bg-blue-500/10 text-blue-400">
                 <LayoutDashboard size={23} />

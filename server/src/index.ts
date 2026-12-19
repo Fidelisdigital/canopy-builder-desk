@@ -1,4 +1,5 @@
 import express from "express";
+import { createAppchainRegistryRouter } from "./appchainRegistry";
 import cors from "cors";
 import helmet from "helmet";
 import { rateLimit } from "express-rate-limit";
@@ -25,6 +26,7 @@ const CORS_ORIGIN =
 app.use(helmet());
 app.use(cors({ origin: CORS_ORIGIN }));
 app.use(express.json({ limit: "1mb" }));
+app.use("/api/appchains", createAppchainRegistryRouter());
 
 const apiLimiter = rateLimit({
   windowMs: 15 * 60 * 1000,

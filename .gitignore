@@ -34,3 +34,6 @@ Thumbs.db
 # Development snapshots and temporary source backups
 *.pre-*
 *.stage1-backup
+
+# Local Builder Desk appchain registry
+server/data/
